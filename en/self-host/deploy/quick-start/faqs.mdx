@@ -158,3 +158,37 @@ If your proxy forwards to the bundled Nginx, tell Nginx which proxy to trust:
     New lines in `docker compose logs nginx` should now start with visitors' own addresses instead of the proxy's. Visitors no longer share the blocked address, so they can request emails again right away.
   </Step>
 </Steps>
+
+### Share Dify with People Outside Your Network
+
+Dify on a computer at home or in the office is reachable only from that network. To let family or colleagues elsewhere use it, run a tunnel or a private network on that computer and point it at the bundled Nginx: `http://localhost:80`, or the port you set in `EXPOSE_NGINX_PORT`.
+
+Before you share the address:
+
+- **Create the admin account first.** Until it exists, anyone who opens `/install` can create it. To require a password for that step, set [`INIT_PASSWORD`](/en/self-host/deploy/configuration/environments#init_password).
+- **Decide who can open your web apps.** The console asks for a sign-in, but published web apps are [public by default](/en/self-host/use-dify/publish/webapp/web-app-settings#access-controls). Anyone who reaches the address can use them with your model provider keys, so prefer an option below that limits who can open it.
+- **Set `APP_WEB_URL` to the address you share**, such as `https://dify.example.com`, when that address stays the same. While it's empty, the console builds sharing links from the address you opened it at, so a link copied at `http://localhost` works only on your computer. See [Common Variables](/en/self-host/deploy/configuration/environments#common-variables) for where to set it.
+
+| Option | What you set up | What the other person needs | Who can open it |
+|:--|:--|:--|:--|
+| [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) | `cloudflared tunnel --url http://localhost:80`, with no Cloudflare account or domain.<br/><br/>Quick Tunnels don't support Server-Sent Events, which Dify uses to stream replies, and the hostname changes each time you start one, so prefer another option. | A browser. With `--allowed-mail`, also an email address that receives a one-time PIN. | Anyone with the URL, or, with `--allowed-mail` (cloudflared 2026.9.2 or later), only the email addresses you allow |
+| [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/setup/) | A Cloudflare account, a domain on Cloudflare, and `cloudflared` on your computer, mapping a public hostname to `http://localhost:80` | A browser | Anyone with the hostname. You can add [Cloudflare Access](https://developers.cloudflare.com/tunnel/) to require sign-in. |
+| [ngrok](https://ngrok.com/docs/getting-started/) | An ngrok account: `ngrok config add-authtoken <token>`, then `ngrok http 80` | A browser. On the free plan, ngrok shows a warning page before HTML pages; paid plans remove it. | Anyone with the URL, unless you add sign-in rules with ngrok's Traffic Policy |
+| [qURL](https://layerv.ai/guides/share-localhost-with-temporary-access-link/?utm_source=github&utm_medium=oss-docs&utm_campaign=oss-guest-docs&utm_content=langgenius-dify-docs) | The `qurl` CLI (4.0.0 or later). No account is needed to publish. See [Invite People with qURL](#invite-people-with-qurl). | A browser and the invited email address. They click the invitation and confirm their email; they install nothing and need no account. | Only the people you invite by email |
+| [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) | Tailscale on your computer, with Funnel enabled for your tailnet: `tailscale funnel 80` | A browser. They don't need Tailscale. | Anyone on the internet with the URL |
+| [Tailscale Serve](https://tailscale.com/kb/1312/serve) | Tailscale on your computer: `tailscale serve 80` | A device on your tailnet | Devices in your tailnet, subject to its access rules |
+
+#### Invite People with qURL
+
+```bash
+qurl publish http://127.0.0.1:80 --name "Dify" --access invite_only
+qurl access invite <CRID> --email guest@example.com
+```
+
+`qurl publish` prints the CRID that you pass to `qurl access invite`. The `--name` value is public: the people you invite see it on the link page.
+
+Each person you invite opens Dify at their own qURL address, which `APP_WEB_URL` can't match. Send them the path of the app's sharing link instead, such as `/chat/<code>`, to open after they accept. To take Dify offline, run `qurl stop <CRID>`. To retire it so its links stop working, run `qurl delete <CRID> --yes`.
+
+#### Sign-In Emails Refused for Everyone
+
+Each option above runs a proxy on your computer that connects to the bundled Nginx, so Nginx sees every visitor at that proxy's address. If sign-in codes or password-reset emails are then refused for everyone, see [Sign-In Emails Blocked for Everyone Behind Cloudflare or Another Proxy](#sign-in-emails-blocked-behind-proxy) for how to give Nginx each visitor's own address.

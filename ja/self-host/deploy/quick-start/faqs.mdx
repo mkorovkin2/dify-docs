@@ -160,3 +160,37 @@ Dify は、各ユーザーの IP アドレスを同梱の Nginx から受け取�
     これで、`docker compose logs nginx` に出力される新しい行の先頭が、プロキシではなく各ユーザー自身のアドレスになるはずです。ユーザーはブロックされたアドレスを共有しなくなるため、すぐにメールを再リクエストできます。
   </Step>
 </Steps>
+
+### 別のネットワークにいる人との Dify の共有
+
+自宅やオフィスのコンピューターで動かしている Dify には、同じネットワークからしかアクセスできません。離れた場所にいる家族や同僚に使ってもらうには、そのコンピューターでトンネルやプライベートネットワークのツールを実行し、同梱の Nginx に向けます。宛先は `http://localhost:80`、または `EXPOSE_NGINX_PORT` で設定したポートです。
+
+アドレスを共有する前に、次の点を確認してください：
+
+- **管理者アカウントを先に作成する。** 作成するまでは、`/install` を開いた人なら誰でも作成できてしまいます。この手順にパスワードを求めるには、[`INIT_PASSWORD`](/ja/self-host/deploy/configuration/environments#init_password) を設定します。
+- **Web アプリを開ける人を決める。** コンソールにはサインインが必要ですが、公開した Web アプリは [デフォルトで公開状態](/ja/self-host/use-dify/publish/webapp/web-app-settings#アクセス制御) です。アドレスにアクセスできる人は誰でも、あなたのモデルプロバイダーのキーでアプリを使えます。アクセスできる人を制限できる方法を下の表から選んでください。
+- **`APP_WEB_URL` に共有するアドレスを設定する。** 例：`https://dify.example.com`。アドレスが変わらない場合に使えます。空のままだと、コンソールを開いたアドレスから共有リンクが作られます。そのため、`http://localhost` で開いてコピーしたリンクは、自分のコンピューターでしか開けません。設定場所は [共通変数](/ja/self-host/deploy/configuration/environments#共通変数) を参照してください。
+
+| 方法 | 用意するもの | 相手に必要なもの | アクセスできる人 |
+|:--|:--|:--|:--|
+| [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) | `cloudflared tunnel --url http://localhost:80`。Cloudflare アカウントもドメインも不要。<br/><br/>Quick Tunnel は Server-Sent Events に対応しておらず、Dify は回答のストリーミングにこれを使う。ホスト名も起動のたびに変わる。そのため、ほかの方法を優先する。 | ブラウザ。`--allowed-mail` を使う場合は、ワンタイム PIN を受け取れるメールアドレスも必要 | URL を知っている人すべて。`--allowed-mail`（cloudflared 2026.9.2 以降）を使う場合は、許可したメールアドレスのみ |
+| [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/setup/) | Cloudflare アカウント、Cloudflare で管理するドメイン、コンピューター上の `cloudflared`。公開ホスト名を `http://localhost:80` に割り当てる | ブラウザ | ホスト名を知っている人すべて。[Cloudflare Access](https://developers.cloudflare.com/tunnel/) を追加するとサインインを必須にできる |
+| [ngrok](https://ngrok.com/docs/getting-started/) | ngrok アカウント。`ngrok config add-authtoken <token>` を実行してから `ngrok http 80` を実行する | ブラウザ。無料プランでは HTML ページの前に警告ページが表示される。有料プランでは表示されない | URL を知っている人すべて。ngrok の Traffic Policy でサインインのルールを追加した場合を除く |
+| [qURL](https://layerv.ai/guides/share-localhost-with-temporary-access-link/?utm_source=github&utm_medium=oss-docs&utm_campaign=oss-guest-docs&utm_content=langgenius-dify-docs) | `qurl` CLI（4.0.0 以降）。公開にアカウントは不要。[qURL での招待](#qurl-での招待) を参照 | ブラウザと招待されたメールアドレス。招待をクリックしてメールアドレスを確認するだけで、インストールもアカウントも不要 | メールで招待した人のみ |
+| [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) | コンピューターに Tailscale を入れ、tailnet で Funnel を有効にする：`tailscale funnel 80` | ブラウザ。Tailscale は不要 | インターネット上で URL を知っている人すべて |
+| [Tailscale Serve](https://tailscale.com/kb/1312/serve) | コンピューターに Tailscale を入れ、`tailscale serve 80` を実行する。 | tailnet に参加しているデバイス | tailnet 内のデバイス。tailnet のアクセスルールに従う |
+
+#### qURL での招待
+
+```bash
+qurl publish http://127.0.0.1:80 --name "Dify" --access invite_only
+qurl access invite <CRID> --email guest@example.com
+```
+
+`qurl publish` が CRID を出力するので、それを `qurl access invite` に渡します。`--name` の値は公開され、招待された人のリンクページに表示されます。
+
+招待された人は、それぞれ自分専用の qURL アドレスで Dify を開きます。このアドレスは `APP_WEB_URL` と一致させられません。代わりに、アプリの共有リンクのパス（`/chat/<code>` など）を送り、招待を承認したあとに開いてもらってください。Dify を停止するには `qurl stop <CRID>` を実行します。リソースを廃止してリンクを無効にするには `qurl delete <CRID> --yes` を実行します。
+
+#### 全ユーザーのサインインメールが拒否される場合
+
+上の表のどの方法でも、コンピューター上でプロキシが動き、同梱の Nginx に接続します。そのため Nginx からは、すべてのユーザーがそのプロキシのアドレスからアクセスしているように見えます。全ユーザーがサインインコードやパスワードリセットのメールを受け取れなくなったら、各ユーザー自身のアドレスを Nginx に認識させてください。手順は [Cloudflare などのプロキシ背後で全ユーザーのサインインメールがブロックされる問題](#sign-in-emails-blocked-behind-proxy) を参照してください。

@@ -160,3 +160,37 @@ Dify 从自带的 Nginx 获取每个访问者的 IP 地址。有代理在前时�
     此后 `docker compose logs nginx` 中新增的日志行应改为以访问者自己的地址开头。访问者不再共用被拦截的那个地址，可立即重新请求邮件。
   </Step>
 </Steps>
+
+### 让其他网络的人使用 Dify
+
+Dify 运行在家里或办公室的电脑上时，只有同一网络内的设备能访问。要让身在别处的家人或同事使用，在这台电脑上运行隧道或私有网络工具，并将其指向自带的 Nginx：`http://localhost:80`，或你在 `EXPOSE_NGINX_PORT` 中设置的端口。
+
+分享地址之前：
+
+- **先创建管理员账户。** 账户创建之前，任何打开 `/install` 的人都能抢先创建。如需为这一步设置密码，可配置 [`INIT_PASSWORD`](/zh/self-host/deploy/configuration/environments#init_password)。
+- **想清楚谁能打开你的 Web 应用。** 控制台需要登录，但已发布的 Web 应用 [默认公开](/zh/self-host/use-dify/publish/webapp/web-app-settings#访问控制)。能访问该地址的人都可以用你的模型供应商密钥使用这些应用，因此优先选择下表中能限制访问者的方式。
+- **将 `APP_WEB_URL` 设为你分享的地址**（如 `https://dify.example.com`），前提是这个地址固定不变。该变量为空时，控制台会根据你打开它时的地址生成分享链接，因此在 `http://localhost` 下复制的链接只能在你自己的电脑上打开。在哪里设置，详见 [通用变量](/zh/self-host/deploy/configuration/environments#通用变量)。
+
+| 方式 | 你需要准备 | 对方需要 | 谁能打开 |
+|:--|:--|:--|:--|
+| [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) | `cloudflared tunnel --url http://localhost:80`，无需 Cloudflare 账户或域名。<br/><br/>Quick Tunnel 不支持 Server-Sent Events，而 Dify 用它流式返回回复；每次启动主机名都会变化。因此优先选择其他方式。 | 浏览器。使用 `--allowed-mail` 时，还需要一个能接收一次性 PIN 的邮箱。 | 任何拿到 URL 的人；使用 `--allowed-mail`（cloudflared 2026.9.2 或更高版本）时，仅限你允许的邮箱 |
+| [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/setup/) | Cloudflare 账户、托管在 Cloudflare 的域名，以及在你的电脑上运行的 `cloudflared`，将公开主机名映射到 `http://localhost:80` | 浏览器 | 任何知道主机名的人。可添加 [Cloudflare Access](https://developers.cloudflare.com/tunnel/) 要求登录。 |
+| [ngrok](https://ngrok.com/docs/getting-started/) | ngrok 账户：先运行 `ngrok config add-authtoken <token>`，再运行 `ngrok http 80` | 浏览器。免费版会在 HTML 页面前显示警告页，付费版可去除。 | 任何拿到 URL 的人，除非你用 ngrok 的 Traffic Policy 添加登录规则 |
+| [qURL](https://layerv.ai/guides/share-localhost-with-temporary-access-link/?utm_source=github&utm_medium=oss-docs&utm_campaign=oss-guest-docs&utm_content=langgenius-dify-docs) | `qurl` CLI（4.0.0 或更高版本），发布无需账户。详见 [用 qURL 邀请他人](#用-qurl-邀请他人)。 | 浏览器和受邀邮箱。对方点击邀请并验证邮箱即可，无需安装任何软件，也无需账户。 | 仅限你通过邮箱邀请的人 |
+| [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) | 在你的电脑上安装 Tailscale，并为 tailnet 启用 Funnel：`tailscale funnel 80` | 浏览器，无需 Tailscale | 互联网上任何拿到 URL 的人 |
+| [Tailscale Serve](https://tailscale.com/kb/1312/serve) | 在你的电脑上安装 Tailscale：`tailscale serve 80` | 一台加入你 tailnet 的设备 | 你 tailnet 中的设备，受其访问规则约束 |
+
+#### 用 qURL 邀请他人
+
+```bash
+qurl publish http://127.0.0.1:80 --name "Dify" --access invite_only
+qurl access invite <CRID> --email guest@example.com
+```
+
+`qurl publish` 会输出 CRID，将它传给 `qurl access invite` 即可。`--name` 的值是公开的，受邀者会在链接页面上看到它。
+
+每位受邀者都通过自己的 qURL 地址打开 Dify，`APP_WEB_URL` 无法与之匹配。因此改为把应用分享链接中的路径发给对方（如 `/chat/<code>`），让对方接受邀请后打开。要让 Dify 下线，运行 `qurl stop <CRID>`。要彻底停用并让其链接失效，运行 `qurl delete <CRID> --yes`。
+
+#### 所有人的登录邮件都被拒绝
+
+上表中的每种方式都会在你的电脑上运行一个代理，由它连接自带的 Nginx，因此 Nginx 看到的所有访问者都来自这个代理的地址。如果所有人随后都无法获取登录验证码或密码重置邮件，参见 [部署在 Cloudflare 或其他代理之后，所有人的登录邮件都被拦截](#sign-in-emails-blocked-behind-proxy)，了解如何让 Nginx 识别每个访问者自己的地址。
